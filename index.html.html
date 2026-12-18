@@ -1,0 +1,1326 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>BIRD HUNTER – PEMBURU TARGET CERDAS</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Fredoka for playful arcade look & Nunito for crisp readability -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+    <!-- MediaPipe Hands & Camera Utils CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        /* Custom Arcade & Fantasy Park Styling */
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Nunito', sans-serif;
+            background: #38bdf8;
+        }
+        h1, h2, h3, .font-display {
+            font-family: 'Fredoka', sans-serif;
+        }
+
+        /* Fantasy Sky & Animated Clouds */
+        .sky-bg {
+            background: linear-gradient(180deg, #0ea5e9 0%, #38bdf8 45%, #bae6fd 85%, #dcfce7 100%);
+        }
+        @keyframes drift {
+            from { transform: translateX(-220px); }
+            to { transform: translateX(calc(100vw + 220px)); }
+        }
+        .cloud {
+            position: absolute;
+            animation: drift linear infinite;
+            opacity: 0.9;
+            pointer-events: none;
+        }
+
+        /* Flying Birds Animation */
+        @keyframes flyRight {
+            0% { transform: translateX(-100px) translateY(0px); }
+            25% { transform: translateX(25vw) translateY(-18px); }
+            50% { transform: translateX(50vw) translateY(10px); }
+            75% { transform: translateX(75vw) translateY(-12px); }
+            100% { transform: translateX(calc(100vw + 120px)) translateY(0px); }
+        }
+        @keyframes flyLeft {
+            0% { transform: translateX(calc(100vw + 120px)) scaleX(-1) translateY(0px); }
+            25% { transform: translateX(75vw) scaleX(-1) translateY(14px); }
+            50% { transform: translateX(50vw) scaleX(-1) translateY(-15px); }
+            75% { transform: translateX(25vw) scaleX(-1) translateY(8px); }
+            100% { transform: translateX(-120px) scaleX(-1) translateY(0px); }
+        }
+        @keyframes wingFlap {
+            0%, 100% { transform: rotate(0deg); }
+            50% { transform: rotate(-28deg); }
+        }
+        .bird-right { position: absolute; animation: flyRight linear infinite; pointer-events: none; }
+        .bird-left { position: absolute; animation: flyLeft linear infinite; pointer-events: none; }
+        .wing { transform-origin: center; animation: wingFlap 0.35s ease-in-out infinite; }
+
+        /* Arcade Glossy Buttons */
+        .btn-arcade {
+            transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s;
+            box-shadow: 0 6px 0 rgba(0,0,0,0.22), 0 10px 20px rgba(0,0,0,0.15);
+        }
+        .btn-arcade:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 0 rgba(0,0,0,0.22), 0 14px 24px rgba(0,0,0,0.18);
+        }
+        .btn-arcade:active:not(:disabled) {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 rgba(0,0,0,0.22), 0 4px 8px rgba(0,0,0,0.12);
+        }
+        .btn-arcade:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        /* Balloon Targets */
+        .balloon-target {
+            position: absolute;
+            cursor: none;
+            transition: transform 0.15s ease-out, filter 0.15s;
+            will-change: transform, left, top;
+            z-index: 20;
+        }
+        .balloon-target.hovered {
+            transform: scale(1.08) !important;
+            filter: drop-shadow(0 0 14px rgba(255, 255, 0, 0.9));
+        }
+        .balloon-body {
+            border-radius: 50% 50% 48% 48% / 55% 55% 45% 45%;
+            box-shadow: inset -12px -14px 20px rgba(0,0,0,0.18), inset 10px 10px 20px rgba(255,255,255,0.45), 0 10px 20px rgba(0,0,0,0.18);
+            position: relative;
+        }
+        .balloon-body::after {
+            content: '';
+            position: absolute;
+            bottom: -9px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 8px solid transparent;
+            border-right: 8px solid transparent;
+            border-bottom: 11px solid currentColor;
+        }
+
+        /* Reticle Crosshair */
+        #reticle {
+            position: fixed;
+            width: 68px;
+            height: 68px;
+            pointer-events: none;
+            z-index: 9999;
+            transform: translate(-50%, -50%);
+            transition: width 0.08s, height 0.08s;
+        }
+        #reticle.pinching {
+            width: 48px;
+            height: 48px;
+        }
+        #reticle.pinching .reticle-ring {
+            border-color: #facc15;
+            box-shadow: 0 0 18px #facc15, inset 0 0 12px #facc15;
+        }
+
+        /* Floating Feedback Score Text */
+        @keyframes floatUpFade {
+            0% { transform: translate(-50%, -50%) scale(0.6); opacity: 1; }
+            60% { transform: translate(-50%, -120%) scale(1.25); opacity: 1; }
+            100% { transform: translate(-50%, -180%) scale(1); opacity: 0; }
+        }
+        .float-score {
+            position: fixed;
+            pointer-events: none;
+            z-index: 100;
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 700;
+            animation: floatUpFade 1.1s ease-out forwards;
+            text-shadow: 0 3px 0 rgba(0,0,0,0.3);
+        }
+
+        /* Modal Bounce In */
+        @keyframes popIn {
+            0% { transform: scale(0.75); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop-in {
+            animation: popIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        /* Webcam Preview PiP */
+        #cam-preview-container {
+            position: fixed;
+            bottom: 16px;
+            right: 16px;
+            width: 150px;
+            height: 112px;
+            z-index: 60;
+            border-radius: 16px;
+            overflow: hidden;
+            border: 4px solid #ffffff;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+            background: #0f172a;
+        }
+        #webcam-video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+        #hand-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        /* Hide default cursor when playing */
+        .game-cursor-none, .game-cursor-none * {
+            cursor: none !important;
+        }
+
+        /* Particle Canvas */
+        #fx-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 80;
+        }
+    </style>
+</head>
+<body class="sky-bg relative w-full h-full">
+
+    <!-- ==================== BACKGROUND FANTASY PARK ==================== -->
+    <div id="park-background" class="fixed inset-0 overflow-hidden pointer-events-none z-0">
+        <!-- Sun -->
+        <div class="absolute top-6 right-12 w-24 h-24 rounded-full bg-yellow-300 shadow-[0_0_60px_rgba(253,224,71,0.9)] flex items-center justify-center">
+            <div class="w-20 h-20 rounded-full bg-yellow-200 animate-pulse"></div>
+        </div>
+
+        <!-- Moving Clouds -->
+        <div class="cloud top-10" style="animation-duration: 38s; animation-delay: -5s;">
+            <svg width="160" height="70" viewBox="0 0 160 70" fill="white">
+                <ellipse cx="45" cy="45" rx="35" ry="20"/>
+                <ellipse cx="80" cy="30" rx="38" ry="26"/>
+                <ellipse cx="118" cy="45" rx="32" ry="19"/>
+            </svg>
+        </div>
+        <div class="cloud top-28" style="animation-duration: 50s; animation-delay: -22s; transform: scale(0.8);">
+            <svg width="160" height="70" viewBox="0 0 160 70" fill="white">
+                <ellipse cx="45" cy="45" rx="35" ry="20"/>
+                <ellipse cx="80" cy="30" rx="38" ry="26"/>
+                <ellipse cx="118" cy="45" rx="32" ry="19"/>
+            </svg>
+        </div>
+        <div class="cloud top-48" style="animation-duration: 44s; animation-delay: -32s; transform: scale(0.65);">
+            <svg width="160" height="70" viewBox="0 0 160 70" fill="white">
+                <ellipse cx="45" cy="45" rx="35" ry="20"/>
+                <ellipse cx="80" cy="30" rx="38" ry="26"/>
+                <ellipse cx="118" cy="45" rx="32" ry="19"/>
+            </svg>
+        </div>
+
+        <!-- Cartoon Birds Flying -->
+        <div class="bird-right top-20" style="animation-duration: 18s; animation-delay: -2s;">
+            <svg width="54" height="36" viewBox="0 0 60 40">
+                <ellipse cx="30" cy="22" rx="16" ry="11" fill="#f43f5e"/>
+                <circle cx="42" cy="18" r="3" fill="white"/>
+                <circle cx="43" cy="18" r="1.5" fill="#1e293b"/>
+                <polygon points="46,19 54,22 46,25" fill="#facc15"/>
+                <path class="wing" d="M22,20 Q12,5 32,12 Z" fill="#fb7185"/>
+            </svg>
+        </div>
+        <div class="bird-left top-36" style="animation-duration: 22s; animation-delay: -9s;">
+            <svg width="48" height="32" viewBox="0 0 60 40">
+                <ellipse cx="30" cy="22" rx="16" ry="11" fill="#fbbf24"/>
+                <circle cx="42" cy="18" r="3" fill="white"/>
+                <circle cx="43" cy="18" r="1.5" fill="#1e293b"/>
+                <polygon points="46,19 54,22 46,25" fill="#f97316"/>
+                <path class="wing" d="M22,20 Q12,5 32,12 Z" fill="#fde047"/>
+            </svg>
+        </div>
+        <div class="bird-right top-56" style="animation-duration: 26s; animation-delay: -15s;">
+            <svg width="44" height="30" viewBox="0 0 60 40">
+                <ellipse cx="30" cy="22" rx="16" ry="11" fill="#a855f7"/>
+                <circle cx="42" cy="18" r="3" fill="white"/>
+                <circle cx="43" cy="18" r="1.5" fill="#1e293b"/>
+                <polygon points="46,19 54,22 46,25" fill="#facc15"/>
+                <path class="wing" d="M22,20 Q12,5 32,12 Z" fill="#c084fc"/>
+            </svg>
+        </div>
+
+        <!-- Rolling Hills & Grass Ground -->
+        <div class="absolute bottom-0 left-0 w-full h-36 bg-emerald-400 rounded-t-[100%] scale-x-125 -translate-x-12"></div>
+        <div class="absolute bottom-0 right-0 w-full h-28 bg-green-500 rounded-t-[100%] scale-x-125 translate-x-20"></div>
+        <div class="absolute bottom-0 inset-x-0 h-14 bg-gradient-to-t from-green-700 to-green-600"></div>
+
+        <!-- Fantasy Trees (Left & Right) -->
+        <svg class="absolute bottom-10 left-2 sm:left-8 w-28 sm:w-40" viewBox="0 0 120 150">
+            <rect x="48" y="85" width="24" height="65" rx="6" fill="#78350f"/>
+            <circle cx="60" cy="60" r="42" fill="#16a34a"/>
+            <circle cx="38" cy="70" r="28" fill="#22c55e"/>
+            <circle cx="82" cy="72" r="28" fill="#15803d"/>
+            <circle cx="55" cy="40" r="26" fill="#4ade80"/>
+        </svg>
+        <svg class="absolute bottom-10 right-2 sm:right-8 w-24 sm:w-36" viewBox="0 0 120 150">
+            <rect x="48" y="85" width="24" height="65" rx="6" fill="#78350f"/>
+            <circle cx="60" cy="58" r="40" fill="#15803d"/>
+            <circle cx="36" cy="70" r="26" fill="#22c55e"/>
+            <circle cx="84" cy="68" r="28" fill="#16a34a"/>
+            <circle cx="62" cy="38" r="24" fill="#4ade80"/>
+        </svg>
+    </div>
+
+    <!-- Particle & Confetti FX Canvas -->
+    <canvas id="fx-canvas"></canvas>
+
+    <!-- Custom Aiming Reticle -->
+    <div id="reticle" class="hidden">
+        <div class="reticle-ring w-full h-full rounded-full border-4 border-rose-500 shadow-[0_0_12px_rgba(244,63,94,0.85)] relative flex items-center justify-center bg-white/10">
+            <div class="w-2.5 h-2.5 rounded-full bg-yellow-300 shadow-[0_0_8px_#facc15]"></div>
+            <div class="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1 h-4 bg-rose-500 rounded-full"></div>
+            <div class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-1 h-4 bg-rose-500 rounded-full"></div>
+            <div class="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-1 bg-rose-500 rounded-full"></div>
+            <div class="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-4 h-1 bg-rose-500 rounded-full"></div>
+        </div>
+    </div>
+
+    <!-- Webcam Gesture PiP Preview (Hidden until camera is activated) -->
+    <div id="cam-preview-container" class="hidden">
+        <video id="webcam-video" autoplay playsinline muted></video>
+        <canvas id="hand-overlay"></canvas>
+        <div id="cam-status-badge" class="absolute top-1 left-1 bg-emerald-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">
+            ✋ Aktif
+        </div>
+    </div>
+
+    <!-- ==================== 1. START SCREEN ==================== -->
+    <div id="start-screen" class="fixed inset-0 z-40 flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-4 border-sky-400 p-6 sm:p-8 max-w-xl w-full text-center animate-pop-in">
+            <!-- School Identity Badge -->
+            <div class="inline-flex items-center gap-2 bg-sky-100 text-sky-800 border-2 border-sky-300 px-4 py-1.5 rounded-full text-xs sm:text-sm font-extrabold mb-3">
+                <span>🏫</span> UPT SD NEGERI BANGILAN 2 • IPAS KELAS 4
+            </div>
+
+            <h1 class="font-display text-3xl sm:text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 drop-shadow-sm leading-tight">
+                BIRD HUNTER
+            </h1>
+            <p class="font-display text-lg sm:text-xl font-semibold text-amber-500 -mt-1 mb-2">
+                PEMBURU TARGET CERDAS
+            </p>
+            <p class="text-slate-600 font-bold text-sm sm:text-base mb-5">
+                Materi: <span class="text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-lg">Mengubah Bentuk Energi</span>
+            </p>
+
+            <!-- Player Name Input -->
+            <div class="mb-5 text-left">
+                <label for="player-name-input" class="block text-slate-700 font-extrabold text-sm mb-1.5 ml-1">
+                    👤 Masukkan Nama Kamu:
+                </label>
+                <input id="player-name-input" type="text" maxlength="20" placeholder="Contoh: Budi, Siti, Andi..."
+                    class="w-full px-4 py-3 rounded-2xl border-3 border-sky-300 bg-sky-50/70 focus:bg-white focus:border-amber-400 focus:outline-none text-slate-800 font-bold text-lg shadow-inner transition">
+                <p id="name-error" class="text-rose-500 text-xs font-bold mt-1 hidden ml-1">⚠️ Yuk, isi namamu dulu sebelum bermain!</p>
+            </div>
+
+            <!-- Gesture Camera Activation (Optional, NEVER auto-started) -->
+            <div class="bg-indigo-50 border-2 border-indigo-200 rounded-2xl p-3.5 mb-5 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div class="text-left">
+                    <p class="text-indigo-900 font-extrabold text-sm flex items-center gap-1.5">
+                        <span>✋</span> Kontrol Kamera Gesture
+                    </p>
+                    <p id="cam-init-text" class="text-indigo-700 text-xs font-semibold">
+                        Opsional: Arahkan telunjuk & cubit (pinch) untuk menembak balon!
+                    </p>
+                </div>
+                <button id="btn-enable-camera" type="button"
+                    class="btn-arcade whitespace-nowrap bg-gradient-to-b from-indigo-500 to-indigo-600 text-white font-display font-semibold text-sm px-4 py-2.5 rounded-xl border-b-2 border-indigo-800">
+                    📷 Aktifkan Kamera
+                </button>
+            </div>
+
+            <!-- Start Button -->
+            <button id="btn-start-game" type="button"
+                class="btn-arcade w-full bg-gradient-to-b from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-white font-display font-bold text-2xl py-3.5 rounded-2xl border-b-4 border-orange-700 tracking-wide">
+                🚀 MULAI BERMAIN
+            </button>
+
+            <p class="text-slate-500 text-xs font-bold mt-4">
+                💡 Bisa dimainkan dengan Mouse, Sentuhan Layar, atau Gesture Tangan!
+            </p>
+        </div>
+    </div>
+
+    <!-- ==================== 2. LEVEL SELECT SCREEN ==================== -->
+    <div id="level-screen" class="fixed inset-0 z-40 hidden items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-4 border-emerald-400 p-6 sm:p-8 max-w-2xl w-full text-center animate-pop-in">
+            <h2 class="font-display text-2xl sm:text-4xl font-bold text-emerald-600 mb-1">
+                Pilih Level Petualangan
+            </h2>
+            <p id="level-greeting" class="text-slate-600 font-bold text-sm sm:text-base mb-5">
+                Ayo selesaikan semua level secara berurutan!
+            </p>
+
+            <!-- 5 Level Cards Grid -->
+            <div id="level-grid" class="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
+                <!-- Populated by JS -->
+            </div>
+
+            <div class="flex flex-wrap items-center justify-center gap-3">
+                <button id="btn-back-to-start" type="button"
+                    class="btn-arcade bg-slate-200 hover:bg-slate-300 text-slate-700 font-display font-bold px-5 py-2.5 rounded-xl">
+                    ⬅ Kembali
+                </button>
+                <div class="bg-amber-100 border-2 border-amber-300 text-amber-800 font-extrabold px-4 py-2 rounded-xl text-sm">
+                    ⭐ Total Skor: <span id="level-total-score">0</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 3. GAMEPLAY SCREEN ==================== -->
+    <div id="game-screen" class="fixed inset-0 z-30 hidden flex-col">
+        <!-- Top Navbar -->
+        <header class="w-full px-3 sm:px-5 pt-2.5 pb-1 z-50">
+            <div class="max-w-6xl mx-auto bg-white/95 backdrop-blur-md rounded-2xl shadow-lg border-b-4 border-sky-300 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
+                <!-- Player & Level -->
+                <div class="flex items-center gap-2 sm:gap-3">
+                    <div class="bg-sky-100 border-2 border-sky-300 rounded-xl px-3 py-1 flex items-center gap-1.5">
+                        <span class="text-base">🧒</span>
+                        <span id="nav-player-name" class="font-extrabold text-sky-900 text-xs sm:text-sm truncate max-w-[100px] sm:max-w-[150px]">Pemain</span>
+                    </div>
+                    <div class="bg-purple-100 border-2 border-purple-300 rounded-xl px-3 py-1 flex items-center gap-1">
+                        <span class="text-sm font-extrabold text-purple-800">Lv. <span id="nav-level">1</span>/5</span>
+                    </div>
+                </div>
+
+                <!-- Score & Timer -->
+                <div class="flex items-center gap-2 sm:gap-3">
+                    <div class="bg-amber-100 border-2 border-amber-300 rounded-xl px-3 py-1 flex items-center gap-1.5">
+                        <span>🏆</span>
+                        <span id="nav-score" class="font-display font-bold text-amber-800 text-sm sm:text-base">0</span>
+                    </div>
+                    <div id="timer-box" class="bg-emerald-100 border-2 border-emerald-300 rounded-xl px-3 py-1 flex items-center gap-1.5">
+                        <span>⏱️</span>
+                        <span id="nav-timer" class="font-display font-bold text-emerald-800 text-sm sm:text-base">30</span><span class="text-xs font-bold text-emerald-700">s</span>
+                    </div>
+                </div>
+
+                <!-- Toggles -->
+                <div class="flex items-center gap-2">
+                    <button id="btn-toggle-cam" type="button" title="Toggle Kamera Gesture"
+                        class="btn-arcade bg-indigo-500 text-white text-xs font-bold px-2.5 py-1.5 rounded-xl">
+                        📷 <span class="hidden sm:inline" id="cam-toggle-label">Kamera Off</span>
+                    </button>
+                    <button id="btn-toggle-audio" type="button" title="Toggle Suara"
+                        class="btn-arcade bg-sky-500 text-white text-xs font-bold px-2.5 py-1.5 rounded-xl">
+                        <span id="audio-icon">🔊</span>
+                    </button>
+                    <button id="btn-exit-level" type="button" title="Pilih Level"
+                        class="btn-arcade bg-rose-500 text-white text-xs font-bold px-2.5 py-1.5 rounded-xl">
+                        ☰
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Question Card -->
+        <div class="w-full px-3 sm:px-5 pt-2 z-40 pointer-events-none">
+            <div class="max-w-3xl mx-auto bg-white/95 rounded-2xl shadow-xl border-4 border-amber-400 px-4 py-2.5 sm:py-3 text-center">
+                <div class="flex items-center justify-center gap-2 mb-1">
+                    <span id="q-index-badge" class="bg-sky-500 text-white text-xs font-extrabold px-2.5 py-0.5 rounded-full">
+                        Soal 1 / 3
+                    </span>
+                    <span id="q-cog-badge" class="bg-emerald-500 text-white text-xs font-extrabold px-2.5 py-0.5 rounded-full">
+                        LOTS
+                    </span>
+                </div>
+                <p id="question-text" class="font-display text-base sm:text-xl font-bold text-slate-800 leading-snug">
+                    Pertanyaan akan muncul di sini...
+                </p>
+            </div>
+        </div>
+
+        <!-- Playfield for Floating Balloons -->
+        <main id="playfield" class="relative flex-1 w-full overflow-hidden">
+            <!-- Balloons are dynamically injected here -->
+        </main>
+    </div>
+
+    <!-- ==================== 4. FEEDBACK / EXPLANATION MODAL ==================== -->
+    <div id="feedback-modal" class="fixed inset-0 z-[70] hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+        <div id="feedback-card" class="bg-white rounded-3xl shadow-2xl border-4 p-6 max-w-md w-full text-center animate-pop-in">
+            <div id="feedback-emoji" class="text-6xl mb-2">🎉</div>
+            <h3 id="feedback-title" class="font-display text-2xl sm:text-3xl font-bold mb-2">Hebat! Benar!</h3>
+            <p id="feedback-text" class="text-slate-700 font-bold text-sm sm:text-base bg-slate-100 rounded-2xl p-3.5 mb-5 leading-relaxed">
+                Penjelasan singkat di sini.
+            </p>
+            <button id="btn-feedback-next" type="button"
+                class="btn-arcade w-full bg-gradient-to-b from-emerald-400 to-green-600 text-white font-display font-bold text-xl py-3 rounded-2xl border-b-4 border-green-800">
+                Lanjut ➡️
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== 5. FINAL RESULT SCREEN ==================== -->
+    <div id="result-screen" class="fixed inset-0 z-50 hidden items-center justify-center bg-sky-900/40 backdrop-blur-sm p-4 overflow-y-auto">
+        <div class="bg-white/95 rounded-3xl shadow-2xl border-4 border-amber-400 p-6 sm:p-8 max-w-lg w-full text-center animate-pop-in">
+            <div class="text-6xl mb-2">🏆</div>
+            <h2 id="result-greeting" class="font-display text-2xl sm:text-4xl font-bold text-sky-700 mb-1">
+                Hebat sekali, Pemain!
+            </h2>
+            <p class="text-slate-600 font-bold text-sm sm:text-base mb-4">
+                Kamu telah menyelesaikan petualangan di Taman Burung!
+            </p>
+
+            <div id="result-stars" class="text-4xl tracking-widest mb-4">⭐⭐⭐⭐⭐</div>
+
+            <div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 mb-5">
+                <p class="text-amber-700 font-extrabold text-xs uppercase tracking-wider">Total Skor Akhir</p>
+                <p id="result-score" class="font-display text-5xl font-bold text-amber-500">1500</p>
+                <p id="result-badge" class="mt-2 inline-block bg-emerald-500 text-white font-extrabold text-xs sm:text-sm px-4 py-1 rounded-full">
+                    Master Energi Cerdas!
+                </p>
+            </div>
+
+            <p class="text-slate-500 text-xs font-bold mb-5">
+                UPT SD Negeri Bangilan 2 • IPAS Kelas 4 • Mengubah Bentuk Energi
+            </p>
+
+            <button id="btn-restart-game" type="button"
+                class="btn-arcade w-full bg-gradient-to-b from-sky-400 to-blue-600 text-white font-display font-bold text-xl py-3.5 rounded-2xl border-b-4 border-blue-800">
+                🔄 Ulang Permainan
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== GAME LOGIC & MEDIAPIPE ==================== -->
+    <script>
+        /* =====================================================================
+           1. QUESTION BANK (5 Levels x 3 Questions: LOTS -> MOTS -> HOTS)
+           Materi: IPAS Kelas 4 - Mengubah Bentuk Energi
+           ===================================================================== */
+        const GAME_LEVELS = [
+            {
+                level: 1,
+                title: "Energi di Rumahku",
+                questions: [
+                    {
+                        level: "LOTS",
+                        q: "Setrika listrik yang dicolokkan ke stopkontak mengubah energi listrik menjadi energi...",
+                        options: ["Panas", "Gerak", "Bunyi", "Cahaya"],
+                        answer: 0,
+                        explain: "Setrika mengubah energi listrik menjadi energi panas untuk merapikan baju yang kusut!"
+                    },
+                    {
+                        level: "MOTS",
+                        q: "Saat cuaca panas, Ibu menyalakan kipas angin. Perubahan energi yang terjadi adalah...",
+                        options: ["Listrik → Gerak", "Panas → Listrik", "Gerak → Cahaya", "Kimia → Bunyi"],
+                        answer: 0,
+                        explain: "Kipas angin menggunakan listrik agar baling-balingnya berputar (energi gerak) dan menghasilkan angin sejuk."
+                    },
+                    {
+                        level: "HOTS",
+                        q: "Andi ingin mendengar berita sekaligus melihat gambarnya. Alat yang mengubah listrik menjadi cahaya dan bunyi adalah...",
+                        options: ["Televisi", "Kompor Gas", "Blender", "Seterika"],
+                        answer: 0,
+                        explain: "Televisi menghasilkan gambar (cahaya) sekaligus suara (bunyi) dari energi listrik!"
+                    }
+                ]
+            },
+            {
+                level: 2,
+                title: "Energi di Dapur",
+                questions: [
+                    {
+                        level: "LOTS",
+                        q: "Benda yang mengubah energi listrik menjadi energi gerak untuk menghaluskan buah adalah...",
+                        options: ["Blender", "Rice Cooker", "Lampu LED", "Toaster"],
+                        answer: 0,
+                        explain: "Pisau di dalam blender berputar (energi gerak) saat dialiri listrik sehingga buah bisa menjadi jus."
+                    },
+                    {
+                        level: "MOTS",
+                        q: "Saat Ibu memasak nasi dengan kompor gas, energi apa yang berubah menjadi energi panas dan cahaya?",
+                        options: ["Energi Kimia", "Energi Bunyi", "Energi Gerak", "Energi Angin"],
+                        answer: 0,
+                        explain: "Gas LPG menyimpan energi kimia. Saat dibakar, energi kimia berubah menjadi panas dan cahaya api!"
+                    },
+                    {
+                        level: "HOTS",
+                        q: "Mengapa panci di atas kompor harus terbuat dari logam? Agar energi panas dari api bisa...",
+                        options: ["Cepat menghantar ke masakan", "Berubah jadi suara", "Menghasilkan listrik", "Membekukan air"],
+                        answer: 0,
+                        explain: "Logam adalah penghantar panas yang baik (konduktor), sehingga masakan cepat matang dan hemat gas."
+                    }
+                ]
+            },
+            {
+                level: 3,
+                title: "Energi di Sekolah & Taman",
+                questions: [
+                    {
+                        level: "LOTS",
+                        q: "Bel listrik di sekolah yang berbunyi saat jam istirahat mengubah energi listrik menjadi energi...",
+                        options: ["Bunyi", "Panas", "Kimia", "Cahaya"],
+                        answer: 0,
+                        explain: "Bel sekolah menghasilkan suara keras (energi bunyi) agar seluruh siswa bisa mendengarnya."
+                    },
+                    {
+                        level: "MOTS",
+                        q: "Budi bermain gitar di taman. Saat senar dipetik, perubahan energi yang terjadi adalah...",
+                        options: ["Gerak → Bunyi", "Listrik → Bunyi", "Panas → Gerak", "Cahaya → Bunyi"],
+                        answer: 0,
+                        explain: "Tangan yang memetik membuat senar bergetar (gerak), dan getaran tersebut menghasilkan energi bunyi!"
+                    },
+                    {
+                        level: "HOTS",
+                        q: "Pada siang hari, daun tanaman di halaman sekolah menyerap cahaya matahari untuk membuat makanan. Itu perubahan...",
+                        options: ["Cahaya → Kimia", "Bunyi → Gerak", "Panas → Listrik", "Listrik → Kimia"],
+                        answer: 0,
+                        explain: "Melalui fotosintesis, tumbuhan mengubah energi cahaya matahari menjadi energi kimia (cadangan makanan)."
+                    }
+                ]
+            },
+            {
+                level: 4,
+                title: "Energi di Jalan Raya",
+                questions: [
+                    {
+                        level: "LOTS",
+                        q: "Mobil yang berjalan menggunakan bahan bakar bensin. Bensin adalah sumber energi...",
+                        options: ["Kimia", "Bunyi", "Cahaya", "Panas"],
+                        answer: 0,
+                        explain: "Bensin menyimpan energi kimia yang diubah mesin mobil menjadi energi gerak."
+                    },
+                    {
+                        level: "MOTS",
+                        q: "Saat malam hari, lampu sepeda Siti menyala terang saat pedal dikayuh menggunakan dinamo. Perubahannya adalah...",
+                        options: ["Gerak → Listrik → Cahaya", "Kimia → Panas → Bunyi", "Listrik → Gerak → Panas", "Cahaya → Listrik → Gerak"],
+                        answer: 0,
+                        explain: "Roda berputar (gerak) memutar dinamo menjadi listrik, lalu menyalakan lampu sepeda (cahaya)!"
+                    },
+                    {
+                        level: "HOTS",
+                        q: "Mengapa sepeda listrik lebih ramah lingkungan dibanding motor berbahan bakar bensin?",
+                        options: ["Tidak menghasilkan asap polusi", "Lebih berat dikendarai", "Tidak perlu energi sama sekali", "Suaranya lebih berisik"],
+                        answer: 0,
+                        explain: "Sepeda listrik memakai energi listrik dari baterai sehingga tidak mengeluarkan asap pembakaran yang mencemari udara."
+                    }
+                ]
+            },
+            {
+                level: 5,
+                title: "Energi Masa Depan",
+                questions: [
+                    {
+                        level: "LOTS",
+                        q: "Panel surya yang dipasang di atap rumah mengubah energi cahaya matahari menjadi energi...",
+                        options: ["Listrik", "Bunyi", "Gerak", "Kimia"],
+                        answer: 0,
+                        explain: "Panel surya menangkap sinar matahari dan langsung mengubahnya menjadi energi listrik bersih!"
+                    },
+                    {
+                        level: "MOTS",
+                        q: "Di daerah berangin kencang, kincir angin raksasa (turbin) mengubah energi gerak angin menjadi energi...",
+                        options: ["Listrik", "Kimia", "Panas", "Cahaya"],
+                        answer: 0,
+                        explain: "Baling-baling kincir angin memutar generator untuk menghasilkan energi listrik bagi warga."
+                    },
+                    {
+                        level: "HOTS",
+                        q: "Jika di kelasmu lampu dan kipas angin tetap menyala saat istirahat padahal kelas kosong, tindakan cerdasmu adalah...",
+                        options: ["Mematikannya untuk hemat energi", "Membiarkannya menyala terus", "Menambah lampu baru", "Menyiramnya dengan air"],
+                        answer: 0,
+                        explain: "Mematikan alat listrik saat tidak dipakai adalah perilaku hebat untuk menghemat energi dan menjaga bumi!"
+                    }
+                ]
+            }
+        ];
+
+        const BALLOON_COLORS = [
+            { bg: 'bg-rose-500', color: '#f43f5e' },
+            { bg: 'bg-amber-400', color: '#fbbf24' },
+            { bg: 'bg-emerald-500', color: '#10b981' },
+            { bg: 'bg-indigo-500', color: '#6366f1' }
+        ];
+
+        /* =====================================================================
+           2. GAME STATE VARIABLES
+           ===================================================================== */
+        let playerName = "";
+        let unlockedLevel = 1; // 1 to 5
+        let currentLevelIdx = 0; // 0 to 4
+        let currentQIdx = 0; // 0 to 2
+        let totalScore = 0;
+        let timerVal = 30;
+        let timerInterval = null;
+        let isAnsweringLocked = false;
+        let soundEnabled = true;
+
+        // Balloon physics array
+        let activeBalloons = [];
+        let animFrameId = null;
+
+        // Reticle position
+        let reticleX = window.innerWidth / 2;
+        let reticleY = window.innerHeight / 2;
+        let isUsingCamera = false;
+        let isCameraRunning = false;
+        let mpCamera = null;
+        let mpHands = null;
+        let lastPinchTime = 0;
+
+        /* =====================================================================
+           3. WEB AUDIO API SOUND EFFECTS (No External Files Needed)
+           ===================================================================== */
+        let audioCtx = null;
+        function ensureAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playSound(type) {
+            if (!soundEnabled) return;
+            try {
+                ensureAudio();
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (type === 'pop') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(520, now);
+                    osc.frequency.exponentialRampToValueAtTime(140, now + 0.12);
+                    gain.gain.setValueAtTime(0.28, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+                    osc.start(now);
+                    osc.stop(now + 0.12);
+                } else if (type === 'correct') {
+                    const notes = [523.25, 659.25, 783.99, 1046.5];
+                    notes.forEach((freq, i) => {
+                        const o = audioCtx.createOscillator();
+                        const g = audioCtx.createGain();
+                        o.type = 'triangle';
+                        o.frequency.setValueAtTime(freq, now + i * 0.08);
+                        g.gain.setValueAtTime(0.18, now + i * 0.08);
+                        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.35);
+                        o.connect(g);
+                        g.connect(audioCtx.destination);
+                        o.start(now + i * 0.08);
+                        o.stop(now + i * 0.08 + 0.35);
+                    });
+                } else if (type === 'wrong') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(240, now);
+                    osc.frequency.linearRampToValueAtTime(140, now + 0.3);
+                    gain.gain.setValueAtTime(0.16, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+                    osc.start(now);
+                    osc.stop(now + 0.32);
+                } else if (type === 'click') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(700, now);
+                    gain.gain.setValueAtTime(0.1, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+                    osc.start(now);
+                    osc.stop(now + 0.06);
+                }
+            } catch (e) {
+                // Gracefully ignore audio errors on restricted devices
+            }
+        }
+
+        /* =====================================================================
+           4. PARTICLE & CONFETTI CANVAS
+           ===================================================================== */
+        const fxCanvas = document.getElementById('fx-canvas');
+        const fxCtx = fxCanvas.getContext('2d');
+        let particles = [];
+
+        function resizeFxCanvas() {
+            fxCanvas.width = window.innerWidth;
+            fxCanvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeFxCanvas);
+        resizeFxCanvas();
+
+        function spawnParticles(x, y, baseColor, isConfetti = false) {
+            const count = isConfetti ? 42 : 22;
+            const palette = isConfetti
+                ? ['#f43f5e', '#facc15', '#22c55e', '#38bdf8', '#a855f7', '#fb923c']
+                : [baseColor, '#ffffff', '#fde047'];
+
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = (isConfetti ? 4 : 3) + Math.random() * 8;
+                particles.push({
+                    x, y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - (isConfetti ? 3 : 1),
+                    size: (isConfetti ? 7 : 5) + Math.random() * 6,
+                    color: palette[Math.floor(Math.random() * palette.length)],
+                    life: 1,
+                    decay: 0.018 + Math.random() * 0.02,
+                    gravity: 0.22
+                });
+            }
+        }
+
+        function spawnFloatingText(x, y, text, colorClass) {
+            const el = document.createElement('div');
+            el.className = `float-score text-3xl sm:text-4xl ${colorClass}`;
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+            el.textContent = text;
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 1100);
+        }
+
+        function updateParticles() {
+            fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += p.gravity;
+                p.life -= p.decay;
+                if (p.life <= 0) {
+                    particles.splice(i, 1);
+                    continue;
+                }
+                fxCtx.globalAlpha = p.life;
+                fxCtx.fillStyle = p.color;
+                fxCtx.beginPath();
+                fxCtx.arc(p.x, p.y, p.size / 2, 0, Math.PI * 2);
+                fxCtx.fill();
+            }
+            fxCtx.globalAlpha = 1;
+        }
+
+        /* =====================================================================
+           5. UI ELEMENTS
+           ===================================================================== */
+        const startScreen = document.getElementById('start-screen');
+        const levelScreen = document.getElementById('level-screen');
+        const gameScreen = document.getElementById('game-screen');
+        const resultScreen = document.getElementById('result-screen');
+        const feedbackModal = document.getElementById('feedback-modal');
+        const reticle = document.getElementById('reticle');
+        const playfield = document.getElementById('playfield');
+
+        const playerNameInput = document.getElementById('player-name-input');
+        const nameError = document.getElementById('name-error');
+
+        function showScreen(screenEl) {
+            [startScreen, levelScreen, gameScreen, resultScreen].forEach(s => {
+                s.classList.add('hidden');
+                s.classList.remove('flex');
+            });
+            screenEl.classList.remove('hidden');
+            screenEl.classList.add('flex');
+
+            if (screenEl === gameScreen) {
+                reticle.classList.remove('hidden');
+                document.body.classList.add('game-cursor-none');
+            } else {
+                reticle.classList.add('hidden');
+                document.body.classList.remove('game-cursor-none');
+            }
+        }
+
+        /* =====================================================================
+           6. START & LEVEL SELECT
+           ===================================================================== */
+        document.getElementById('btn-start-game').addEventListener('click', () => {
+            const name = playerNameInput.value.trim();
+            if (!name) {
+                nameError.classList.remove('hidden');
+                playerNameInput.focus();
+                return;
+            }
+            nameError.classList.add('hidden');
+            playerName = name;
+            playSound('click');
+            openLevelSelect();
+        });
+
+        document.getElementById('btn-back-to-start').addEventListener('click', () => {
+            playSound('click');
+            showScreen(startScreen);
+        });
+
+        document.getElementById('btn-exit-level').addEventListener('click', () => {
+            stopTimer();
+            playSound('click');
+            openLevelSelect();
+        });
+
+        function openLevelSelect() {
+            document.getElementById('level-greeting').textContent = `Semangat bermain, ${playerName}! Selesaikan semua level secara berurutan.`;
+            document.getElementById('level-total-score').textContent = totalScore;
+
+            const grid = document.getElementById('level-grid');
+            grid.innerHTML = '';
+
+            GAME_LEVELS.forEach((lvl, idx) => {
+                const isUnlocked = lvl.level <= unlockedLevel;
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.disabled = !isUnlocked;
+                card.className = `btn-arcade p-3 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 ${
+                    isUnlocked
+                        ? 'bg-gradient-to-b from-sky-100 to-sky-200 border-sky-400 text-sky-900'
+                        : 'bg-slate-100 border-slate-300 text-slate-400'
+                }`;
+                card.innerHTML = `
+                    <span class="text-2xl">${isUnlocked ? '🎈' : '🔒'}</span>
+                    <span class="font-display font-bold text-base">Level ${lvl.level}</span>
+                    <span class="text-[11px] font-bold leading-tight">${lvl.title}</span>
+                `;
+                if (isUnlocked) {
+                    card.addEventListener('click', () => {
+                        playSound('click');
+                        startLevel(idx);
+                    });
+                }
+                grid.appendChild(card);
+            });
+
+            showScreen(levelScreen);
+        }
+
+        /* =====================================================================
+           7. GAMEPLAY & BALLOON ENGINE
+           ===================================================================== */
+        function startLevel(levelIndex) {
+            currentLevelIdx = levelIndex;
+            currentQIdx = 0;
+            document.getElementById('nav-player-name').textContent = playerName;
+            document.getElementById('nav-level').textContent = currentLevelIdx + 1;
+            document.getElementById('nav-score').textContent = totalScore;
+            showScreen(gameScreen);
+            loadQuestion();
+        }
+
+        function loadQuestion() {
+            isAnsweringLocked = false;
+            const levelData = GAME_LEVELS[currentLevelIdx];
+            const qData = levelData.questions[currentQIdx];
+
+            document.getElementById('q-index-badge').textContent = `Soal ${currentQIdx + 1} / 3`;
+            const cogBadge = document.getElementById('q-cog-badge');
+            cogBadge.textContent = qData.level;
+            cogBadge.className = `text-white text-xs font-extrabold px-2.5 py-0.5 rounded-full ${
+                qData.level === 'LOTS' ? 'bg-emerald-500' :
+                qData.level === 'MOTS' ? 'bg-amber-500' : 'bg-rose-500'
+            }`;
+
+            document.getElementById('question-text').textContent = qData.q;
+
+            // Clear old balloons
+            playfield.innerHTML = '';
+            activeBalloons = [];
+
+            // Shuffle option display positions while keeping track of index
+            const indices = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
+            const fieldW = Math.max(playfield.clientWidth, 320);
+            const fieldH = Math.max(playfield.clientHeight, 300);
+            const cols = fieldW < 640 ? 2 : 4;
+            const colW = fieldW / cols;
+
+            indices.forEach((optIdx, posIdx) => {
+                const color = BALLOON_COLORS[posIdx % BALLOON_COLORS.length];
+                const isCorrect = (optIdx === qData.answer);
+                const el = document.createElement('div');
+                el.className = 'balloon-target flex flex-col items-center';
+                el.style.width = fieldW < 640 ? '145px' : '180px';
+
+                el.innerHTML = `
+                    <div class="balloon-body ${color.bg} w-full min-h-[100px] sm:min-h-[120px] px-3 py-4 flex items-center justify-center text-center" style="color: ${color.color};">
+                        <span class="text-white font-display font-bold text-sm sm:text-base leading-snug drop-shadow-[0_2px_2px_rgba(0,0,0,0.35)]">
+                            ${qData.options[optIdx]}
+                        </span>
+                    </div>
+                    <svg width="16" height="44" viewBox="0 0 16 44" class="-mt-1 pointer-events-none">
+                        <path d="M8,0 Q13,12 8,22 T8,44" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.5"/>
+                    </svg>
+                `;
+
+                const startX = (posIdx % cols) * colW + (colW - (fieldW < 640 ? 145 : 180)) / 2;
+                const startY = fieldW < 640
+                    ? (Math.floor(posIdx / 2) * (fieldH * 0.42)) + 30
+                    : 40 + Math.random() * (Math.max(40, fieldH - 220));
+
+                const balloonObj = {
+                    el,
+                    x: Math.max(8, Math.min(startX, fieldW - 160)),
+                    y: startY,
+                    vx: (Math.random() < 0.5 ? -1 : 1) * (0.45 + currentLevelIdx * 0.12),
+                    vy: (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.35),
+                    isCorrect,
+                    color: color.color,
+                    popped: false
+                };
+
+                // Direct click/tap fallback on balloon
+                el.addEventListener('pointerdown', (e) => {
+                    e.stopPropagation();
+                    updateReticlePos(e.clientX, e.clientY);
+                    selectBalloon(balloonObj);
+                });
+
+                playfield.appendChild(el);
+                activeBalloons.push(balloonObj);
+            });
+
+            startTimer();
+        }
+
+        function startTimer() {
+            stopTimer();
+            timerVal = 30;
+            updateTimerUI();
+            timerInterval = setInterval(() => {
+                if (isAnsweringLocked) return;
+                timerVal--;
+                updateTimerUI();
+                if (timerVal <= 0) {
+                    stopTimer();
+                    handleTimeout();
+                }
+            }, 1000);
+        }
+
+        function stopTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+        }
+
+        function updateTimerUI() {
+            const navTimer = document.getElementById('nav-timer');
+            const timerBox = document.getElementById('timer-box');
+            navTimer.textContent = timerVal;
+            if (timerVal <= 8) {
+                timerBox.className = 'bg-rose-100 border-2 border-rose-400 rounded-xl px-3 py-1 flex items-center gap-1.5 animate-pulse';
+            } else {
+                timerBox.className = 'bg-emerald-100 border-2 border-emerald-300 rounded-xl px-3 py-1 flex items-center gap-1.5';
+            }
+        }
+
+        function handleTimeout() {
+            isAnsweringLocked = true;
+            playSound('wrong');
+            const qData = GAME_LEVELS[currentLevelIdx].questions[currentQIdx];
+            showFeedback(
+                false,
+                "⏰ Waktu Habis!",
+                `Jangan menyerah ya! Jawaban yang benar adalah "${qData.options[qData.answer]}". ${qData.explain}`
+            );
+        }
+
+        function selectBalloon(balloonObj) {
+            if (isAnsweringLocked || balloonObj.popped) return;
+            isAnsweringLocked = true;
+            balloonObj.popped = true;
+            stopTimer();
+
+            const rect = balloonObj.el.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+
+            balloonObj.el.style.display = 'none';
+            playSound('pop');
+
+            const qData = GAME_LEVELS[currentLevelIdx].questions[currentQIdx];
+
+            if (balloonObj.isCorrect) {
+                totalScore += 100;
+                document.getElementById('nav-score').textContent = totalScore;
+                spawnParticles(cx, cy, balloonObj.color, true);
+                spawnFloatingText(cx, cy, '+100!', 'text-amber-400');
+                playSound('correct');
+                showFeedback(true, `🎉 Hebat, ${playerName}!`, qData.explain);
+            } else {
+                spawnParticles(cx, cy, balloonObj.color, false);
+                spawnFloatingText(cx, cy, 'Oops!', 'text-rose-500');
+                playSound('wrong');
+                showFeedback(
+                    false,
+                    `😊 Belum Tepat, ${playerName}`,
+                    `Jawaban yang benar adalah "${qData.options[qData.answer]}". ${qData.explain}`
+                );
+            }
+        }
+
+        function showFeedback(isCorrect, title, text) {
+            const card = document.getElementById('feedback-card');
+            document.getElementById('feedback-emoji').textContent = isCorrect ? '🌟' : '💡';
+            const titleEl = document.getElementById('feedback-title');
+            titleEl.textContent = title;
+            titleEl.className = `font-display text-2xl sm:text-3xl font-bold mb-2 ${isCorrect ? 'text-emerald-600' : 'text-rose-500'}`;
+            card.className = `bg-white rounded-3xl shadow-2xl border-4 p-6 max-w-md w-full text-center animate-pop-in ${isCorrect ? 'border-emerald-400' : 'border-rose-400'}`;
+            document.getElementById('feedback-text').textContent = text;
+
+            feedbackModal.classList.remove('hidden');
+            feedbackModal.classList.add('flex');
+        }
+
+        document.getElementById('btn-feedback-next').addEventListener('click', () => {
+            playSound('click');
+            feedbackModal.classList.add('hidden');
+            feedbackModal.classList.remove('flex');
+
+            currentQIdx++;
+            if (currentQIdx < 3) {
+                loadQuestion();
+            } else {
+                // Level Completed!
+                if (currentLevelIdx + 1 >= unlockedLevel && unlockedLevel < GAME_LEVELS.length) {
+                    unlockedLevel = currentLevelIdx + 2;
+                }
+                if (currentLevelIdx === GAME_LEVELS.length - 1) {
+                    showFinalResult();
+                } else {
+                    openLevelSelect();
+                }
+            }
+        });
+
+        function showFinalResult() {
+            document.getElementById('result-greeting').textContent = `Hebat sekali, ${playerName}!`;
+            document.getElementById('result-score').textContent = totalScore;
+
+            const starsEl = document.getElementById('result-stars');
+            const badgeEl = document.getElementById('result-badge');
+            if (totalScore >= 1300) {
+                starsEl.textContent = '⭐⭐⭐⭐⭐';
+                badgeEl.textContent = '🏆 Master Energi Cerdas Bangilan 2!';
+            } else if (totalScore >= 900) {
+                starsEl.textContent = '⭐⭐⭐⭐';
+                badgeEl.textContent = '🚀 Penjelajah Energi Hebat!';
+            } else {
+                starsEl.textContent = '⭐⭐⭐';
+                badgeEl.textContent = '🌱 Calon Ilmuwan Cilik!';
+            }
+
+            spawnParticles(window.innerWidth / 2, window.innerHeight / 3, '#facc15', true);
+            playSound('correct');
+            showScreen(resultScreen);
+        }
+
+        document.getElementById('btn-restart-game').addEventListener('click', () => {
+            playSound('click');
+            totalScore = 0;
+            unlockedLevel = 1;
+            currentLevelIdx = 0;
+            currentQIdx = 0;
+            openLevelSelect();
+        });
+
+        /* =====================================================================
+           8. ANIMATION LOOP (Balloons + Particles + Hover Detection)
+           ===================================================================== */
+        function gameLoop() {
+            updateParticles();
+
+            if (!gameScreen.classList.contains('hidden')) {
+                const fieldW = playfield.clientWidth;
+                const fieldH = playfield.clientHeight;
+
+                activeBalloons.forEach(b => {
+                    if (b.popped) return;
+                    const bw = b.el.offsetWidth || 160;
+                    const bh = b.el.offsetHeight || 160;
+
+                    b.x += b.vx;
+                    b.y += b.vy;
+
+                    if (b.x <= 6 || b.x + bw >= fieldW - 6) b.vx *= -1;
+                    if (b.y <= 8 || b.y + bh >= fieldH - 24) b.vy *= -1;
+
+                    b.el.style.left = `${b.x}px`;
+                    b.el.style.top = `${b.y}px`;
+
+                    // Hover highlight when reticle is over balloon
+                    const rect = b.el.getBoundingClientRect();
+                    const isOver = reticleX >= rect.left && reticleX <= rect.right && reticleY >= rect.top && reticleY <= rect.bottom;
+                    b.el.classList.toggle('hovered', isOver);
+                });
+            }
+
+            animFrameId = requestAnimationFrame(gameLoop);
+        }
+        requestAnimationFrame(gameLoop);
+
+        /* =====================================================================
+           9. RETICLE CONTROLS (Mouse, Touch, & MediaPipe Hands Pinch)
+           ===================================================================== */
+        function updateReticlePos(x, y) {
+            reticleX = x;
+            reticleY = y;
+            reticle.style.left = `${x}px`;
+            reticle.style.top = `${y}px`;
+        }
+
+        function fireAtReticle() {
+            if (gameScreen.classList.contains('hidden') || isAnsweringLocked) return;
+            reticle.classList.add('pinching');
+            setTimeout(() => reticle.classList.remove('pinching'), 160);
+
+            for (const b of activeBalloons) {
+                if (b.popped) continue;
+                const rect = b.el.getBoundingClientRect();
+                if (reticleX >= rect.left && reticleX <= rect.right && reticleY >= rect.top && reticleY <= rect.bottom) {
+                    selectBalloon(b);
+                    break;
+                }
+            }
+        }
+
+        // Mouse & Touch Movement
+        window.addEventListener('pointermove', (e) => {
+            if (!isUsingCamera) {
+                updateReticlePos(e.clientX, e.clientY);
+            }
+        });
+
+        // Audio Toggle
+        document.getElementById('btn-toggle-audio').addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            document.getElementById('audio-icon').textContent = soundEnabled ? '🔊' : '🔇';
+        });
+
+        /* =====================================================================
+           10. MEDIAPIPE HANDS GESTURE (On-Demand Only!)
+           ===================================================================== */
+        const btnEnableCamera = document.getElementById('btn-enable-camera');
+        const btnToggleCam = document.getElementById('btn-toggle-cam');
+        const camPreviewContainer = document.getElementById('cam-preview-container');
+        const camToggleLabel = document.getElementById('cam-toggle-label');
+        const camInitText = document.getElementById('cam-init-text');
+        const videoEl = document.getElementById('webcam-video');
+        const overlayCanvas = document.getElementById('hand-overlay');
+        const overlayCtx = overlayCanvas.getContext('2d');
+
+        async function startGestureCamera() {
+            if (isCameraRunning) return;
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                camInitText.textContent = '⚠️ Kamera tidak didukung di perangkat ini. Gunakan Mouse/Sentuhan!';
+                return;
+            }
+            if (typeof Hands === 'undefined' || typeof Camera === 'undefined') {
+                camInitText.textContent = '⚠️ Pustaka MediaPipe gagal dimuat (cek koneksi internet). Gunakan Mouse/Sentuhan!';
+                return;
+            }
+
+            try {
+                btnEnableCamera.disabled = true;
+                btnEnableCamera.textContent = '⏳ Memuat...';
+
+                mpHands = new Hands({
+                    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+                });
+                mpHands.setOptions({
+                    maxNumHands: 1,
+                    modelComplexity: 1,
+                    minDetectionConfidence: 0.65,
+                    minTrackingConfidence: 0.6
+                });
+                mpHands.onResults(onHandResults);
+
+                mpCamera = new Camera(videoEl, {
+                    onFrame: async () => {
+                        if (isUsingCamera && mpHands) {
+                            await mpHands.send({ image: videoEl });
+                        }
+                    },
+                    width: 320,
+                    height: 240
+                });
+
+                await mpCamera.start();
+                isCameraRunning = true;
+                isUsingCamera = true;
+                camPreviewContainer.classList.remove('hidden');
+                camToggleLabel.textContent = 'Kamera On';
+                btnEnableCamera.textContent = '✅ Kamera Aktif';
+                camInitText.textContent = 'Arahkan telunjuk ke balon & lakukan gesture cubit (pinch)!';
+            } catch (err) {
+                console.warn('Kamera ditolak atau error:', err);
+                btnEnableCamera.disabled = false;
+                btnEnableCamera.textContent = '📷 Aktifkan Kamera';
+                camInitText.textContent = '⚠️ Akses kamera ditolak. Tenang, kamu tetap bisa pakai Mouse/Sentuhan!';
+            }
+        }
+
+        function onHandResults(results) {
+            overlayCanvas.width = overlayCanvas.clientWidth || 150;
+            overlayCanvas.height = overlayCanvas.clientHeight || 112;
+            overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+
+            if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) return;
+
+            const lm = results.multiHandLandmarks[0];
+            const indexTip = lm[8]; // Ujung telunjuk
+            const thumbTip = lm[4]; // Ujung ibu jari
+
+            // Mirror X coordinate so movement feels natural
+            const screenX = (1 - indexTip.x) * window.innerWidth;
+            const screenY = indexTip.y * window.innerHeight;
+            updateReticlePos(screenX, screenY);
+
+            // Draw cute fingertip dot on PiP preview
+            overlayCtx.fillStyle = '#facc15';
+            overlayCtx.beginPath();
+            overlayCtx.arc((1 - indexTip.x) * overlayCanvas.width, indexTip.y * overlayCanvas.height, 6, 0, Math.PI * 2);
+            overlayCtx.fill();
+
+            // Detect Pinch (distance between thumb tip 4 and index tip 8)
+            const dist = Math.hypot(indexTip.x - thumbTip.x, indexTip.y - thumbTip.y);
+            const now = Date.now();
+            if (dist < 0.055 && (now - lastPinchTime > 650)) {
+                lastPinchTime = now;
+                fireAtReticle();
+            }
+        }
+
+        btnEnableCamera.addEventListener('click', startGestureCamera);
+        btnToggleCam.addEventListener('click', () => {
+            if (!isCameraRunning) {
+                startGestureCamera();
+            } else {
+                isUsingCamera = !isUsingCamera;
+                camToggleLabel.textContent = isUsingCamera ? 'Kamera On' : 'Kamera Off';
+                camPreviewContainer.classList.toggle('hidden', !isUsingCamera);
+            }
+        });
+    </script>
+</body>
+</html>
